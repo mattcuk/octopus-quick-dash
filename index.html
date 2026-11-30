@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Octopus Flexible Tracker - Yorkshire (M)</title>
+
+<style>
+body{
+    font-family:Segoe UI,Arial,sans-serif;
+    background:#f4f6f8;
+    margin:20px;
+    color:#222;
+}
+h1{
+    margin-bottom:5px;
+}
+.subtitle{
+    color:#666;
+    margin-bottom:20px;
+}
+
+.cards{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:15px;
+    margin-bottom:20px;
+}
+
+.card{
+    background:white;
+    padding:15px;
+    border-radius:10px;
+    box-shadow:0 2px 5px rgba(0,0,0,0.08);
+}
+
+.card h3{
+    margin:0;
+    font-size:14px;
+    color:#666;
+}
+
+.card .value{
+    font-size:28px;
+    font-weight:bold;
+    margin-top:8px;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    background:white;
+    box-shadow:0 2px 5px rgba(0,0,0,0.08);
+}
+
+th{
+    background:#4f46e5;
+    color:white;
+}
+
+th,td{
+    padding:10px;
+    text-align:right;
+    border-bottom:1px solid #ddd;
+}
+
+th:first-child,
+td:first-child{
+    text-align:left;
+}
+
+.loading{
+    padding:20px;
+}
+
+.positive{
+    color:#c62828;
+}
+
+.negative{
+    color:#2e7d32;
+}
+
+.section-title{
+    margin:28px 0 10px;
+}
+
+.table-wrap{
+    overflow-x:auto;
+}
+
+.note{
+    color:#666;
+    font-size:13px;
+    margin:8px 0 18px;
+}
+
+.current-rate{
+    background:#e8f0fe;
+}
+
+.my-current-fix{
+    background:#8fff98;
+}
+
+.annual-total{
+    font-weight:700;
+}
+</style>
+</head>
+<body>
+
+<h1>Octopus Pricing Dashboard (Region M)</h1>
+<div class="subtitle">
+Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
+</div>
+
+<div class="cards">
+    <div class="card my-current-fix">
+        <h3>My Current 18-Month Fix</h3>
+        <div class="value" id="myFixCost">-</div>
+    </div>
+
+    <div class="card">
+        <h3>Current Flex vs My Fix</h3>
+        <div class="value" id="flexDifference">-</div>
+    </div>
+
+    <div class="card">
+        <h3>My Fix vs Latest 12-Month Fix</h3>
+        <div class="value" id="myFixVs12">-</div>
+    </div>
+
+    <div class="card">
+        <h3>My Fix vs Latest 18-Month Fix</h3>
+        <div class="value" id="myFixVs18">-</div>
+    </div>
+</div>
+
+<div id="status" class="loading">Loading Octopus tariffs...</div>
+
+<h2 class="section-title">Flexible Octopus rate history</h2>
+<div class="note">Daily rates from the past 24 months only. Estimated annual costs use the usage above.</div>
+<div class="table-wrap">
+<table id="resultsTable" style="display:none;">
+    <thead>
+        <tr>
+            <th>Period Start</th>
+            <th>Electric p/kWh</th>
+            <th>Elec SC p/day</th>
+            <th>Gas p/kWh</th>
+            <th>Gas SC p/day</th>
+            <th>Annual Cost (£)</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+</div>
+
+<h2 class="section-title">12- and 18-month fixed tariffs</h2>
+<div class="note">Comparison baseline: your Octopus 18M Fixed November 2026 v4 rates (26.6789p electricity, 60.8903p/day electricity standing charge, 9.121455p gas, 28.812105p/day gas standing charge). Current and most recent previous standard Octopus fixed offers are for region M, direct debit. Green marks your current tariff; blue marks current offers. Annual costs are estimates and exclude exit fees.</div>
+<div class="table-wrap">
+<table id="fixTable" style="display:none;">
+    <thead>
+        <tr>
+            <th>Tariff</th>
+            <th>Electric p/kWh</th>
+            <th>Elec SC p/day</th>
+            <th>Gas p/kWh</th>
+            <th>Gas SC p/day</th>
+            <th>Change vs My Fix (per year)</th>
+            <th>Annual Cost (£)</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+</div>
+
+<script>
+
+const ELEC_USE = 4500;
+const GAS_USE = 12750;
+const HISTORY_MONTHS = 24;
+const MY_CURRENT_FIX = {
+    elecRate: 26.6789,
+    elecSC: 60.8903,
+    gasRate: 9.121455,
+    gasSC: 28.812105
+};
+const PRODUCT_LIST_URL =
+    "https://api.octopus.energy/v1/products/?brand=OCTOPUS_ENERGY&page_size=100";
+
+const urls = {
+    elecRates:
+        "https://api.octopus.energy/v1/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-M/standard-unit-rates/",
+    elecSC:
+        "https://api.octopus.energy/v1/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-M/standing-charges/",
+    gasRates:
+        "https://api.octopus.energy/v1/products/VAR-22-11-01/gas-tariffs/G-1R-VAR-22-11-01-M/standard-unit-rates/",
+    gasSC:
+        "https://api.octopus.energy/v1/products/VAR-22-11-01/gas-tariffs/G-1R-VAR-22-11-01-M/standing-charges/"
+};
+
+async function getJson(url){
+    const res = await fetch(url);
+    if(!res.ok){
+        throw new Error(`Request failed (${res.status}): ${url}`);
+    }
+    return await res.json();
+}
+
+function directDebitOnly(data){
+    return data.results.filter(
+        r => r.payment_method === "DIRECT_DEBIT"
+    );
+}
+
+function annualCost(er, es, gr, gs){
+
+    const elec =
+        (ELEC_USE * er) / 100 +
+        (365 * es) / 100;
+
+    const gas =
+        (GAS_USE * gr) / 100 +
+        (365 * gs) / 100;
+
+    return elec + gas;
+}
+
+function annualDifference(cost, referenceCost){
+    const difference = cost - referenceCost;
+    if(Math.abs(difference) < 0.5){
+        return "£0 (same)";
+    }
+    return difference > 0
+        ? `£${difference.toFixed(0)} more`
+        : `£${Math.abs(difference).toFixed(0)} less`;
+}
+
+const MY_CURRENT_FIX_COST = annualCost(
+    MY_CURRENT_FIX.elecRate,
+    MY_CURRENT_FIX.elecSC,
+    MY_CURRENT_FIX.gasRate,
+    MY_CURRENT_FIX.gasSC
+);
+
+function standardOctopusFix(product, term){
+    return product &&
+        product.code.startsWith(`OE-FIX-${term}M-`) &&
+        product.direction === "IMPORT" &&
+        product.is_variable === false &&
+        product.is_prepay === false &&
+        product.is_business === false &&
+        product.is_restricted === false &&
+        product.term === term;
+}
+
+function latestProduct(products, term){
+    return products
+        .filter(product => standardOctopusFix(product, term))
+        .sort((a,b) =>
+            new Date(b.available_from) - new Date(a.available_from)
+        )[0] || null;
+}
+
+function previousDate(date){
+    return new Date(Date.parse(date) - 86400000)
+        .toISOString()
+        .substring(0,10);
+}
+
+function regionMRate(product, tariffType){
+    const detail = product.detail;
+    const electricity =
+        detail.single_register_electricity_tariffs?._M?.direct_debit_monthly;
+    const gas =
+        detail.single_register_gas_tariffs?._M?.direct_debit_monthly;
+
+    if(!electricity || !gas){
+        throw new Error(`Region M direct-debit rates are missing for ${product.full_name}.`);
+    }
+
+    return {
+        label: `${product.term}-month ${tariffType} — ${product.full_name}`,
+        elecRate: electricity.standard_unit_rate_inc_vat,
+        elecSC: electricity.standing_charge_inc_vat,
+        gasRate: gas.standard_unit_rate_inc_vat,
+        gasSC: gas.standing_charge_inc_vat
+    };
+}
+
+async function loadFixDeals(){
+    const today = new Date().toISOString().substring(0,10);
+    const products = await getJson(
+        `${PRODUCT_LIST_URL}&available_at=${today}`
+    );
+
+    const deals = await Promise.all([12,18].map(async term => {
+        const current = latestProduct(products.results, term);
+        if(!current){
+            return [
+                { label: `${term}-month current fix — unavailable` },
+                { label: `${term}-month previous fix — unavailable` }
+            ];
+        }
+
+        const historicalProducts = await getJson(
+            `${PRODUCT_LIST_URL}&available_at=${previousDate(current.available_from)}`
+        );
+        const previous = latestProduct(historicalProducts.results, term);
+        const [currentDetail, previousDetail] = await Promise.all([
+            getJson(`https://api.octopus.energy/v1/products/${current.code}/`),
+            previous
+                ? getJson(`https://api.octopus.energy/v1/products/${previous.code}/`)
+                : Promise.resolve(null)
+        ]);
+
+        const rows = [{
+            ...regionMRate({ ...current, detail:currentDetail }, "current"),
+            isCurrent: true
+        }];
+        rows[0].annual = annualCost(
+            rows[0].elecRate,
+            rows[0].elecSC,
+            rows[0].gasRate,
+            rows[0].gasSC
+        );
+
+        if(previous){
+            const previousRow = regionMRate(
+                { ...previous, detail:previousDetail },
+                "previous"
+            );
+            previousRow.annual = annualCost(
+                previousRow.elecRate,
+                previousRow.elecSC,
+                previousRow.gasRate,
+                previousRow.gasSC
+            );
+            rows.push(previousRow);
+        }else{
+            rows.push({ label: `${term}-month previous fix — not found` });
+        }
+
+        return rows;
+    }));
+
+    [12,18].forEach((term, index) => {
+        const current = deals[index].find(row => row.isCurrent);
+        document.getElementById(`myFixVs${term}`).textContent =
+            current && current.annual !== undefined
+                ? annualDifference(MY_CURRENT_FIX_COST, current.annual)
+                : "Unavailable";
+    });
+
+    const tbody = document.querySelector("#fixTable tbody");
+    const rows = [{
+        label: "My current fix — Octopus 18M Fixed November 2026 v4",
+        ...MY_CURRENT_FIX,
+        annual: MY_CURRENT_FIX_COST,
+        isMyFix: true
+    }, ...deals.flat()];
+
+    rows.forEach(row => {
+        const tr = document.createElement("tr");
+        if(row.isMyFix){
+            tr.className = "my-current-fix";
+        }else if(row.isCurrent){
+            tr.className = "current-rate";
+        }
+        const values = row.annual === undefined
+            ? [row.label, "-", "-", "-", "-", "-", "-"]
+            : [
+                row.label,
+                row.elecRate.toFixed(3),
+                row.elecSC.toFixed(2),
+                row.gasRate.toFixed(3),
+                row.gasSC.toFixed(2),
+                annualDifference(row.annual, MY_CURRENT_FIX_COST),
+                `£${row.annual.toFixed(0)}`
+            ];
+        values.forEach((value, index) => {
+            const td = document.createElement("td");
+            td.textContent = value;
+            if(row.annual !== undefined && index === values.length - 1){
+                td.className = "annual-total";
+            }
+            tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+    });
+    document.getElementById("fixTable").style.display = "table";
+}
+
+async function load(){
+
+    document.getElementById("myFixCost").textContent =
+        `£${MY_CURRENT_FIX_COST.toFixed(0)}`;
+
+    const [
+        elecRatesData,
+        elecScData,
+        gasRatesData,
+        gasScData
+    ] = await Promise.all([
+        getJson(urls.elecRates),
+        getJson(urls.elecSC),
+        getJson(urls.gasRates),
+        getJson(urls.gasSC)
+    ]);
+
+    const elecRates = directDebitOnly(elecRatesData);
+    const elecSC = directDebitOnly(elecScData);
+    const gasRates = directDebitOnly(gasRatesData);
+    const gasSC = directDebitOnly(gasScData);
+
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - HISTORY_MONTHS);
+
+    const rows = [];
+
+    elecRates.forEach(e => {
+
+        const date = e.valid_from;
+        if(new Date(date) < cutoff) return;
+
+        const es =
+            elecSC.find(x => x.valid_from === date);
+
+        const g =
+            gasRates.find(x => x.valid_from === date);
+
+        const gs =
+            gasSC.find(x => x.valid_from === date);
+
+        if(!es || !g || !gs) return;
+
+        const cost = annualCost(
+            e.value_inc_vat,
+            es.value_inc_vat,
+            g.value_inc_vat,
+            gs.value_inc_vat
+        );
+
+        rows.push({
+            date,
+            elecRate:e.value_inc_vat,
+            elecSC:es.value_inc_vat,
+            gasRate:g.value_inc_vat,
+            gasSC:gs.value_inc_vat,
+            annual:cost
+        });
+    });
+
+    rows.sort((a,b)=>
+        new Date(b.date)-new Date(a.date)
+    );
+
+    if(!rows.length){
+        throw new Error("No matching flex rates were found in the past 24 months.");
+    }
+
+    const current = rows[0];
+
+    document.getElementById("flexDifference").textContent =
+        annualDifference(current.annual, MY_CURRENT_FIX_COST);
+
+    const tbody =
+        document.querySelector("#resultsTable tbody");
+
+    rows.forEach(r => {
+
+        const tr = document.createElement("tr");
+        if(r === current){
+            tr.className = "current-rate";
+        }
+
+        tr.innerHTML = `
+            <td>${r.date.substring(0,10)}</td>
+            <td>${r.elecRate.toFixed(3)}</td>
+            <td>${r.elecSC.toFixed(2)}</td>
+            <td>${r.gasRate.toFixed(3)}</td>
+            <td>${r.gasSC.toFixed(2)}</td>
+            <td class="annual-total"><strong>£${r.annual.toFixed(0)}</strong></td>
+        `;
+
+        tbody.appendChild(tr);
+    });
+
+    await loadFixDeals();
+    document.getElementById("status").style.display="none";
+    document.getElementById("resultsTable").style.display="table";
+}
+
+load().catch(err=>{
+    document.getElementById("status").textContent =
+        "Failed to load data: " + err.message;
+});
+
+</script>
+
+</body>
+</html>
