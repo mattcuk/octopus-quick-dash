@@ -59,7 +59,8 @@ th{
 }
 
 th,td{
-    padding:10px;
+    padding:5px;
+    font-size:0.85em;
     text-align:right;
     border-bottom:1px solid #ddd;
 }
@@ -89,6 +90,19 @@ td:first-child{
     overflow-x:auto;
 }
 
+.history-grid{
+    display:grid;
+    grid-template-columns:minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap:18px;
+    align-items:start;
+}
+
+@media(max-width:1200px){
+    .history-grid{
+        grid-template-columns:minmax(0, 1fr);
+    }
+}
+
 .note{
     color:#666;
     font-size:13px;
@@ -103,8 +117,31 @@ td:first-child{
     background:#8fff98;
 }
 
+.group-start td{
+    border-top:20px solid #f4f6f8;
+}
+
 .annual-total{
     font-weight:700;
+}
+
+.rate-change{
+    display:block;
+    font-size:11px;
+    font-weight:400;
+    margin-top:2px;
+}
+
+.rate-change-increase{
+    color:#c62828;
+}
+
+.rate-change-decrease{
+    color:#2e7d32;
+}
+
+.rate-change-neutral{
+    color:#666;
 }
 </style>
 </head>
@@ -139,41 +176,47 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
 
 <div id="status" class="loading">Loading Octopus tariffs...</div>
 
+<div class="history-grid">
+<section>
 <h2 class="section-title">Flexible Octopus rate history</h2>
-<div class="note">Daily rates from the past 24 months only. Estimated annual costs use the usage above.</div>
+<div class="note">Daily rates from the past 24 months only. Estimated annual costs use the usage above. Percentages show change from the immediately preceding period; the oldest row has no comparison.</div>
 <div class="table-wrap">
 <table id="resultsTable" style="display:none;">
     <thead>
         <tr>
             <th>Period Start</th>
-            <th>Electric p/kWh</th>
-            <th>Elec SC p/day</th>
-            <th>Gas p/kWh</th>
-            <th>Gas SC p/day</th>
+            <th>Elec Unit</th>
+            <th>Elec Stand</th>
+            <th>Gas Unit</th>
+            <th>Gas Stand</th>
             <th>Annual Cost (£)</th>
         </tr>
     </thead>
     <tbody></tbody>
 </table>
 </div>
+</section>
 
-<h2 class="section-title">12- and 18-month fixed tariffs</h2>
-<div class="note">Comparison baseline: your Octopus 18M Fixed November 2026 v4 rates (26.6789p electricity, 60.8903p/day electricity standing charge, 9.121455p gas, 28.812105p/day gas standing charge). Current and most recent previous standard Octopus fixed offers are for region M, direct debit. Green marks your current tariff; blue marks current offers. Annual costs are estimates and exclude exit fees.</div>
+<section>
+<h2 class="section-title">12 &amp; 18 month fixed tariffs</h2>
+<div class="note">Comparison baseline: your Octopus 18M Fixed November 2026 v4 rates (26.6789p electricity, 60.8903p/day electricity standing charge, 9.121455p gas, 28.812105p/day gas standing charge). </div>
 <div class="table-wrap">
 <table id="fixTable" style="display:none;">
     <thead>
         <tr>
             <th>Tariff</th>
-            <th>Electric p/kWh</th>
-            <th>Elec SC p/day</th>
-            <th>Gas p/kWh</th>
-            <th>Gas SC p/day</th>
-            <th>Change vs My Fix (per year)</th>
+            <th>Elec Unit</th>
+            <th>Elec Stand</th>
+            <th>Gas Unit</th>
+            <th>Gas Stand</th>
+            <th>Change vs My Fix</th>
             <th>Annual Cost (£)</th>
         </tr>
     </thead>
     <tbody></tbody>
 </table>
+</div>
+</section>
 </div>
 
 <script>
@@ -238,6 +281,43 @@ function annualDifference(cost, referenceCost){
         : `£${Math.abs(difference).toFixed(0)} less`;
 }
 
+function percentageChange(value, referenceValue){
+    if(Math.abs(referenceValue) < 0.5){
+        return { text:"n/a", className:"rate-change-neutral" };
+    }
+
+    const change = (value - referenceValue) / Math.abs(referenceValue) * 100;
+    if(Math.abs(change) < 0.05){
+        return { text:"0.0%", className:"rate-change-neutral" };
+    }
+
+    return {
+        text:`${change > 0 ? "+" : ""}${change.toFixed(1)}%`,
+        className:change > 0
+            ? "rate-change-increase"
+            : "rate-change-decrease"
+    };
+}
+
+function percentageChanges(row, previousRow){
+    return {
+        elecRate: percentageChange(row.elecRate, previousRow.elecRate),
+        elecSC: percentageChange(row.elecSC, previousRow.elecSC),
+        gasRate: percentageChange(row.gasRate, previousRow.gasRate),
+        gasSC: percentageChange(row.gasSC, previousRow.gasSC),
+        annual: percentageChange(row.annual, previousRow.annual)
+    };
+}
+
+function appendPercentageChange(cell, change){
+    if(!change) return;
+
+    const small = document.createElement("small");
+    small.className = `rate-change ${change.className}`;
+    small.textContent = change.text;
+    cell.appendChild(small);
+}
+
 const MY_CURRENT_FIX_COST = annualCost(
     MY_CURRENT_FIX.elecRate,
     MY_CURRENT_FIX.elecSC,
@@ -270,7 +350,7 @@ function previousDate(date){
         .substring(0,10);
 }
 
-function regionMRate(product, tariffType){
+function regionMRate(product){
     const detail = product.detail;
     const electricity =
         detail.single_register_electricity_tariffs?._M?.direct_debit_monthly;
@@ -282,7 +362,7 @@ function regionMRate(product, tariffType){
     }
 
     return {
-        label: `${product.term}-month ${tariffType} — ${product.full_name}`,
+        label: product.full_name.replace(/^Octopus\s+/i, ""),
         elecRate: electricity.standard_unit_rate_inc_vat,
         elecSC: electricity.standing_charge_inc_vat,
         gasRate: gas.standard_unit_rate_inc_vat,
@@ -295,52 +375,42 @@ async function loadFixDeals(){
     const products = await getJson(
         `${PRODUCT_LIST_URL}&available_at=${today}`
     );
+    const historyLabels = ["current", "previous", "previous 2", "previous 3"];
 
     const deals = await Promise.all([12,18].map(async term => {
-        const current = latestProduct(products.results, term);
-        if(!current){
-            return [
-                { label: `${term}-month current fix — unavailable` },
-                { label: `${term}-month previous fix — unavailable` }
-            ];
-        }
+        const rows = [];
+        let product = latestProduct(products.results, term);
 
-        const historicalProducts = await getJson(
-            `${PRODUCT_LIST_URL}&available_at=${previousDate(current.available_from)}`
-        );
-        const previous = latestProduct(historicalProducts.results, term);
-        const [currentDetail, previousDetail] = await Promise.all([
-            getJson(`https://api.octopus.energy/v1/products/${current.code}/`),
-            previous
-                ? getJson(`https://api.octopus.energy/v1/products/${previous.code}/`)
-                : Promise.resolve(null)
-        ]);
+        for(let index = 0; index < historyLabels.length; index++){
+            const label = historyLabels[index];
+            if(!product){
+                rows.push({ label: `${term}-month ${label} fix — not found` });
+                continue;
+            }
 
-        const rows = [{
-            ...regionMRate({ ...current, detail:currentDetail }, "current"),
-            isCurrent: true
-        }];
-        rows[0].annual = annualCost(
-            rows[0].elecRate,
-            rows[0].elecSC,
-            rows[0].gasRate,
-            rows[0].gasSC
-        );
-
-        if(previous){
-            const previousRow = regionMRate(
-                { ...previous, detail:previousDetail },
-                "previous"
+            const [detail, historicalProducts] = await Promise.all([
+                getJson(`https://api.octopus.energy/v1/products/${product.code}/`),
+                index < historyLabels.length - 1
+                    ? getJson(
+                        `${PRODUCT_LIST_URL}&available_at=${previousDate(product.available_from)}`
+                    )
+                    : Promise.resolve(null)
+            ]);
+            const row = regionMRate({ ...product, detail });
+            row.annual = annualCost(
+                row.elecRate,
+                row.elecSC,
+                row.gasRate,
+                row.gasSC
             );
-            previousRow.annual = annualCost(
-                previousRow.elecRate,
-                previousRow.elecSC,
-                previousRow.gasRate,
-                previousRow.gasSC
-            );
-            rows.push(previousRow);
-        }else{
-            rows.push({ label: `${term}-month previous fix — not found` });
+            if(index === 0){
+                row.isCurrent = true;
+            }
+            rows.push(row);
+
+            product = historicalProducts
+                ? latestProduct(historicalProducts.results, term)
+                : null;
         }
 
         return rows;
@@ -360,15 +430,28 @@ async function loadFixDeals(){
         ...MY_CURRENT_FIX,
         annual: MY_CURRENT_FIX_COST,
         isMyFix: true
-    }, ...deals.flat()];
+    }, ...deals.flatMap(termRows =>
+        termRows.map((row, index) => ({
+            ...row,
+            groupStart: index === 0,
+            rateChanges: index < termRows.length - 1 &&
+                row.annual !== undefined &&
+                termRows[index + 1].annual !== undefined
+                ? percentageChanges(row, termRows[index + 1])
+                : null
+        }))
+    )];
 
     rows.forEach(row => {
         const tr = document.createElement("tr");
+        const rowClasses = [];
         if(row.isMyFix){
-            tr.className = "my-current-fix";
+            rowClasses.push("my-current-fix");
         }else if(row.isCurrent){
-            tr.className = "current-rate";
+            rowClasses.push("current-rate");
         }
+        if(row.groupStart) rowClasses.push("group-start");
+        tr.className = rowClasses.join(" ");
         const values = row.annual === undefined
             ? [row.label, "-", "-", "-", "-", "-", "-"]
             : [
@@ -380,12 +463,20 @@ async function loadFixDeals(){
                 annualDifference(row.annual, MY_CURRENT_FIX_COST),
                 `£${row.annual.toFixed(0)}`
             ];
+        const changeKeys = [
+            null, "elecRate", "elecSC", "gasRate", "gasSC",
+            null, "annual"
+        ];
         values.forEach((value, index) => {
             const td = document.createElement("td");
             td.textContent = value;
             if(row.annual !== undefined && index === values.length - 1){
                 td.className = "annual-total";
             }
+            appendPercentageChange(
+                td,
+                row.rateChanges?.[changeKeys[index]]
+            );
             tr.appendChild(td);
         });
         tbody.appendChild(tr);
@@ -469,21 +560,33 @@ async function load(){
     const tbody =
         document.querySelector("#resultsTable tbody");
 
-    rows.forEach(r => {
+    rows.forEach((r, index) => {
 
         const tr = document.createElement("tr");
         if(r === current){
             tr.className = "current-rate";
         }
 
-        tr.innerHTML = `
-            <td>${r.date.substring(0,10)}</td>
-            <td>${r.elecRate.toFixed(3)}</td>
-            <td>${r.elecSC.toFixed(2)}</td>
-            <td>${r.gasRate.toFixed(3)}</td>
-            <td>${r.gasSC.toFixed(2)}</td>
-            <td class="annual-total"><strong>£${r.annual.toFixed(0)}</strong></td>
-        `;
+        const changes = index < rows.length - 1
+            ? percentageChanges(r, rows[index + 1])
+            : null;
+        const values = [
+            { value:r.date.substring(0,10) },
+            { value:r.elecRate.toFixed(3), change:changes?.elecRate },
+            { value:r.elecSC.toFixed(2), change:changes?.elecSC },
+            { value:r.gasRate.toFixed(3), change:changes?.gasRate },
+            { value:r.gasSC.toFixed(2), change:changes?.gasSC },
+            { value:`£${r.annual.toFixed(0)}`, change:changes?.annual, annual:true }
+        ];
+        values.forEach(item => {
+            const td = document.createElement("td");
+            td.textContent = item.value;
+            if(item.annual){
+                td.className = "annual-total";
+            }
+            appendPercentageChange(td, item.change);
+            tr.appendChild(td);
+        });
 
         tbody.appendChild(tr);
     });
