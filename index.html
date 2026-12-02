@@ -117,8 +117,13 @@ td:first-child{
     background:#8fff98;
 }
 
+.card.my-current-fix{
+    border: 1px solid #2e7d32;
+}
+
+
 .group-start td{
-    border-top:20px solid #f4f6f8;
+    border-top:20px solid #a7a9ab;
 }
 
 .annual-total{
@@ -209,7 +214,7 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
             <th>Elec Stand</th>
             <th>Gas Unit</th>
             <th>Gas Stand</th>
-            <th>Change vs My Fix</th>
+            <th>vs My Fix</th>
             <th>Annual Cost (£)</th>
         </tr>
     </thead>
@@ -230,18 +235,19 @@ const MY_CURRENT_FIX = {
     gasRate: 9.121455,
     gasSC: 28.812105
 };
+const OCTOPUS_API_BASE_URL = "https://api.oegb-kraken.energy/v1";
 const PRODUCT_LIST_URL =
-    "https://api.octopus.energy/v1/products/?brand=OCTOPUS_ENERGY&page_size=100";
+    `${OCTOPUS_API_BASE_URL}/products/?brand=OCTOPUS_ENERGY&page_size=100`;
 
 const urls = {
     elecRates:
-        "https://api.octopus.energy/v1/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-M/standard-unit-rates/",
+        `${OCTOPUS_API_BASE_URL}/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-M/standard-unit-rates/`,
     elecSC:
-        "https://api.octopus.energy/v1/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-M/standing-charges/",
+        `${OCTOPUS_API_BASE_URL}/products/VAR-22-11-01/electricity-tariffs/E-1R-VAR-22-11-01-M/standing-charges/`,
     gasRates:
-        "https://api.octopus.energy/v1/products/VAR-22-11-01/gas-tariffs/G-1R-VAR-22-11-01-M/standard-unit-rates/",
+        `${OCTOPUS_API_BASE_URL}/products/VAR-22-11-01/gas-tariffs/G-1R-VAR-22-11-01-M/standard-unit-rates/`,
     gasSC:
-        "https://api.octopus.energy/v1/products/VAR-22-11-01/gas-tariffs/G-1R-VAR-22-11-01-M/standing-charges/"
+        `${OCTOPUS_API_BASE_URL}/products/VAR-22-11-01/gas-tariffs/G-1R-VAR-22-11-01-M/standing-charges/`
 };
 
 async function getJson(url){
@@ -274,11 +280,11 @@ function annualCost(er, es, gr, gs){
 function annualDifference(cost, referenceCost){
     const difference = cost - referenceCost;
     if(Math.abs(difference) < 0.5){
-        return "£0 (same)";
+        return "";
     }
     return difference > 0
-        ? `£${difference.toFixed(0)} more`
-        : `£${Math.abs(difference).toFixed(0)} less`;
+        ? `<font color="red">+£${difference.toFixed(0)}</font>`
+        : `<font color="green">-£${Math.abs(difference).toFixed(0)}</font>`;
 }
 
 function percentageChange(value, referenceValue){
@@ -314,7 +320,7 @@ function appendPercentageChange(cell, change){
 
     const small = document.createElement("small");
     small.className = `rate-change ${change.className}`;
-    small.textContent = change.text;
+    small.innerHTML = change.text;
     cell.appendChild(small);
 }
 
@@ -389,7 +395,7 @@ async function loadFixDeals(){
             }
 
             const [detail, historicalProducts] = await Promise.all([
-                getJson(`https://api.octopus.energy/v1/products/${product.code}/`),
+                getJson(`${OCTOPUS_API_BASE_URL}/products/${product.code}/`),
                 index < historyLabels.length - 1
                     ? getJson(
                         `${PRODUCT_LIST_URL}&available_at=${previousDate(product.available_from)}`
@@ -418,9 +424,9 @@ async function loadFixDeals(){
 
     [12,18].forEach((term, index) => {
         const current = deals[index].find(row => row.isCurrent);
-        document.getElementById(`myFixVs${term}`).textContent =
+        document.getElementById(`myFixVs${term}`).innerHTML =
             current && current.annual !== undefined
-                ? annualDifference(MY_CURRENT_FIX_COST, current.annual)
+                ? annualDifference(current.annual, MY_CURRENT_FIX_COST)
                 : "Unavailable";
     });
 
@@ -469,7 +475,7 @@ async function loadFixDeals(){
         ];
         values.forEach((value, index) => {
             const td = document.createElement("td");
-            td.textContent = value;
+            td.innerHTML = value;
             if(row.annual !== undefined && index === values.length - 1){
                 td.className = "annual-total";
             }
@@ -486,7 +492,7 @@ async function loadFixDeals(){
 
 async function load(){
 
-    document.getElementById("myFixCost").textContent =
+    document.getElementById("myFixCost").innerHTML =
         `£${MY_CURRENT_FIX_COST.toFixed(0)}`;
 
     const [
@@ -554,7 +560,7 @@ async function load(){
 
     const current = rows[0];
 
-    document.getElementById("flexDifference").textContent =
+    document.getElementById("flexDifference").innerHTML =
         annualDifference(current.annual, MY_CURRENT_FIX_COST);
 
     const tbody =
@@ -580,7 +586,7 @@ async function load(){
         ];
         values.forEach(item => {
             const td = document.createElement("td");
-            td.textContent = item.value;
+            td.innerHTML = item.value;
             if(item.annual){
                 td.className = "annual-total";
             }
@@ -597,7 +603,7 @@ async function load(){
 }
 
 load().catch(err=>{
-    document.getElementById("status").textContent =
+    document.getElementById("status").innerHTML =
         "Failed to load data: " + err.message;
 });
 
