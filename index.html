@@ -265,7 +265,7 @@ Based on annual usage of 4,500 kWh electricity and 12,750 kWh gas.
 
 <section>
 <h2 class="section-title">My 18-month fixed deal forecast</h2>
-<div class="note">Monthly costs use your typical electricity and gas consumption for each calendar month. The forecast starts this month and covers 18 full calendar months. Flex rates use any published rate effective during a month; otherwise the latest available rate is carried forward. Column shading alternates when the flex tariff changes. Standing charges are included.</div>
+<div class="note" id="forecastNote">Monthly costs use your typical electricity and gas consumption for each calendar month. The forecast starts in December 2026 and covers 18 full calendar months. Flex rates use any published rate effective during a month; otherwise the latest available rate is carried forward. Column shading alternates when the flex tariff changes. Standing charges are included.</div>
 <div class="table-wrap">
 <table id="forecastTable" style="display:none;">
     <thead>
@@ -290,6 +290,8 @@ const ELEC_USE = 4500;
 const GAS_USE = 12750;
 const HISTORY_MONTHS = 24;
 const FORECAST_MONTHS = 18;
+const FORECAST_START_YEAR = 2026;
+const FORECAST_START_MONTH = 11;
 const MY_CURRENT_FIX = {
     elecRate: 26.6789,
     elecSC: 60.8903,
@@ -354,7 +356,8 @@ function forecastSavingsCell(savings){
 }
 
 function drawMonthlyForecast(rateRows, currentRate){
-    const now = new Date();
+    document.getElementById("forecastNote").textContent =
+        `Monthly costs use your typical electricity and gas consumption for each calendar month. The forecast starts in ${MONTH_NAMES[FORECAST_START_MONTH]} ${FORECAST_START_YEAR} and covers ${FORECAST_MONTHS} full calendar months. Flex rates use any published rate effective during a month; otherwise the latest available rate is carried forward. Column shading alternates when the flex tariff changes. Standing charges are included.`;
     const rates = [...rateRows].sort((a, b) => a.date.localeCompare(b.date));
     const rateForDate = date => {
         let applicable = currentRate;
@@ -369,8 +372,8 @@ function drawMonthlyForecast(rateRows, currentRate){
 
     for(let index = 0; index < FORECAST_MONTHS; index++){
         const monthStart = new Date(Date.UTC(
-            now.getUTCFullYear(),
-            now.getUTCMonth() + index,
+            FORECAST_START_YEAR,
+            FORECAST_START_MONTH + index,
             1
         ));
         const year = monthStart.getUTCFullYear();
